@@ -1627,17 +1627,25 @@ async function gunzip(u){if(typeof DecompressionStream==='undefined'||typeof Blo
 async function gunzip2(u){const ds=new DecompressionStream('gzip');const r=new Response(new Blob([u]).stream().pipeThrough(ds));return new Uint8Array(await r.arrayBuffer())}
 var PDL=null;function blobsReady(){if(window.__blobs)return Promise.resolve();if(PDL)return PDL;showLd('جاري تجهيز محرر بايثون أول مرة بس… (تنزيل حوالي 9 ميجا، مرة واحدة والباقي من الذاكرة)');PDL=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='pydata.js?v=1';sc.onload=()=>window.__blobs?res():rej(new Error('ملف pydata.js ناقص'));sc.onerror=()=>{PDL=null;rej(new Error('مش لاقي ملف pydata.js جنب index.html (لازم يترفع معاه في نفس المكان) أو النت قطع'))};document.head.appendChild(sc)});return PDL}
 setTimeout(()=>{try{if(!window.__blobs&&!PDL&&navigator.connection&&!navigator.connection.saveData&&/4g|wifi/.test(navigator.connection.effectiveType||'4g')){fetch('pydata.js?v=1').catch(()=>{})}}catch(e){}},6000);
-var DIAG=[];window.addEventListener('error',e=>{DIAG.push('onerror: '+String(e.message||'').slice(0,200))});window.addEventListener('unhandledrejection',e=>{DIAG.push('rejection: '+String(e.reason&&e.reason.message||e.reason).slice(0,200))});
+var DIAG=[],LMODE=0;window.addEventListener('error',e=>{DIAG.push('onerror: '+String(e.message||'').slice(0,200))});window.addEventListener('unhandledrejection',e=>{DIAG.push('rejection: '+String(e.reason&&e.reason.message||e.reason).slice(0,200))});
 function diagInfo(){const n=navigator,m=(n.userAgent.match(/(Chrome|Firefox|Version)\/[\d.]+/)||[''])[0],an=(n.userAgent.match(/Android [\d.]+/)||[''])[0],mem=performance&&performance.memory?Math.round(performance.memory.jsHeapSizeLimit/1048576)+'MB':'?';return 'الجهاز: '+an+' '+m+' | RAM:'+(n.deviceMemory||'?')+'GB | heap:'+mem+' | cores:'+(n.hardwareConcurrency||'?')+' | https:'+(location.protocol==='https:')+' | wasm:'+(typeof WebAssembly)+' | DS:'+(typeof DecompressionStream)}
+function ckSum(b){let t=0;for(let i=0;i<b.length;i+=7)t=(t+b[i]*(i%251+1))%4294967291;return [b.length,t]}
+function ckOK(n,b){const e=window.__CK&&window.__CK[n];if(!e)return;const g=ckSum(b);if(g[0]!==e[0]||g[1]!==e[1])throw new Error('الملف '+n+' وصل ناقص أو تالف (طول '+g[0]+' بدل '+e[0]+') — امسح الكاش وجرب تاني')}
+console.error=(function(o){return function(){try{DIAG.push('console: '+Array.prototype.map.call(arguments,a=>String(a&&a.message||a)).join(' ').slice(0,300))}catch(e){}return o.apply(console,arguments)}})(console.error);
 function initPy(){if(PYP)return PYP;PYP=(async()=>{try{showLd('جاري تجهيز بايثون… أول مرة بس، ممكن ياخد حتى دقيقة على التابلت (1 من 3)');await new Promise(r=>setTimeout(r,30));await blobsReady();
- const wasm=await gunzip(await b64('d-wasm'));showLd('جاري تجهيز بايثون… (2 من 3)');await new Promise(r=>setTimeout(r,30));const zip=await b64('d-zip');const lock=document.getElementById('d-lock').textContent;
+ const wasm=await gunzip(await b64('d-wasm'));ckOK('wasm',wasm);showLd('جاري تجهيز بايثون… (2 من 3)');await new Promise(r=>setTimeout(r,30));const zip=await b64('d-zip');ckOK('zip',zip);const lock=document.getElementById('d-lock').textContent;
  const base='https://offline.invalid/pyodide/';const of=window.fetch.bind(window);
  window.fetch=function(u,o){const s=String(u&&u.url||u);if(s.startsWith(base)){const f=s.slice(base.length).split('?')[0];
   if(f==='pyodide.asm.wasm')return Promise.resolve(new Response(wasm,{headers:{'Content-Type':'application/wasm'}}));
-  if(f==='python_stdlib.zip')return Promise.resolve(new Response(zip));
+  if(f==='python_stdlib.zip'){if(window.__FAILMODE&&LMODE===0)return Promise.reject(new Error('simulated'));if(LMODE===1)return Promise.resolve(new Response(new Blob([zip],{type:'application/zip'}),{headers:{'Content-Type':'application/zip'}}));return Promise.resolve(new Response(zip))}
   if(f==='pyodide-lock.json')return Promise.resolve(new Response(lock,{headers:{'Content-Type':'application/json'}}));
   return Promise.reject(new Error('offline: '+f));}return of(u,o)};
- showLd('جاري تجهيز بايثون… (3 من 3)');await new Promise(r=>setTimeout(r,30));PY=await Promise.race([loadPyodide({indexURL:base,fullStdLib:false,stdout:t=>console.log(t),stderr:t=>{DIAG.push(String(t).slice(0,300));if(DIAG.length>12)DIAG.shift()}}),new Promise((_,rj)=>setTimeout(()=>rj(new Error('انتهى الوقت أثناء تحميل بايثون (الذاكرة أو المتصفح)')),window.__PYTO||150000))]);
+ showLd('جاري تجهيز بايثون… (3 من 3)');await new Promise(r=>setTimeout(r,30));PY=null;let lastErr=null;for(LMODE=0;LMODE<3&&!PY;LMODE++){try{if(LMODE>0){DIAG.push('--- محاولة '+(LMODE+1)+' بطريقة تانية ---');showLd('جاري تجهيز بايثون… محاولة '+(LMODE+1))}
+ let burl=null;const cfg={indexURL:base,fullStdLib:false,stdout:t=>console.log(t),stderr:t=>{DIAG.push(String(t).slice(0,200));if(DIAG.length>40)DIAG.splice(8,1)}};
+ if(LMODE===2){burl=URL.createObjectURL(new Blob([zip],{type:'application/zip'}));cfg.stdLibURL=burl}
+ if(window.__FAILMODE&&LMODE===0){}
+ PY=await Promise.race([loadPyodide(cfg),new Promise((_,rj)=>setTimeout(()=>rj(new Error('انتهى الوقت أثناء تحميل بايثون (الذاكرة أو المتصفح)')),window.__PYTO||150000))])}catch(e){lastErr=e;PY=null;DIAG.push('محاولة '+(LMODE+1)+' فشلت: '+String(e&&e.message||e).slice(0,160))}}
+ if(!PY)throw lastErr||new Error('تعذر تشغيل بايثون');
  PY.runPython(`
 import builtins, js
 def _inp(p=""):
@@ -1651,7 +1659,7 @@ def _inp(p=""):
     print(str(p) + str(r))
     return str(r)
 builtins.input = _inp
-`);try{PY.runPython(TKSHIM)}catch(e){console.error(e)}try{PY.runPython(TRACERPY)}catch(e){console.error(e)}hideLd('بايثون جاهز ✓');setSt('بايثون جاهز ✓');return PY}catch(e){PYP=null;PY=null;setSt('تعذر تشغيل بايثون');showLd('تعذر تشغيل بايثون على الجهاز ده: '+(e&&e.message||e)+' — افتح الملف من Chrome أو Safari مباشرة (مش من معاينة واتساب أو الملفات) واضغط تشغيل تاني.\n[تفاصيل للمطوّر] '+diagInfo()+'\n'+DIAG.join(' / ').slice(0,700),true);console.error(e);throw e}})();return PYP}
+`);try{PY.runPython(TKSHIM)}catch(e){console.error(e)}try{PY.runPython(TRACERPY)}catch(e){console.error(e)}hideLd('بايثون جاهز ✓');setSt('بايثون جاهز ✓');return PY}catch(e){PYP=null;PY=null;setSt('تعذر تشغيل بايثون');showLd('تعذر تشغيل بايثون على الجهاز ده: '+(e&&e.message||e)+' — افتح الملف من Chrome أو Safari مباشرة (مش من معاينة واتساب أو الملفات) واضغط تشغيل تاني.\n[تفاصيل للمطوّر] '+diagInfo()+'\n'+DIAG.join(' / ').slice(0,1800),true);console.error(e);throw e}})();return PYP}
 const INQ_DEF=c=>{const o=[];for(const m of c.matchAll(/(?:(int|float|to_float)\(\s*)?\binput\(\s*(?:f?["']([^"']*))?/g)){const p=m[2]||'';let v='Lena';if(/meals|Main|Salad|Drink|Dessert/i.test(p))v='2';else if(/Exam|paper|Presentation/i.test(p))v='80';else if(/Paid|euro/i.test(p))v='20';else if(m[1]==='int')v='2';else if(m[1]==='float'||m[1]==='to_float')v='2.5';o.push(v)}return o.join('\n')};
 function setInQ(ed){const ta=ed.querySelector('textarea'),inp=ed.querySelector('.inp textarea');let q=[];if(inp){if(inp.dataset.auto!=='0'){inp.value=INQ_DEF(ta.value);inp.dataset.auto='1'}const v=inp.value.replace(/\n+$/,'');q=v?v.split('\n'):[]}PY.runPython('import builtins\nbuiltins._INQ='+JSON.stringify(q))}
 const CODE=ta=>ta.value.replace(/[\u201c\u201d\u201e\u00ab\u00bb]/g,'"').replace(/[\u2018\u2019]/g,"'").replace(/[\u00a0\u200b\u200e\u200f]/g,' ').replace(/\u2013|\u2014/g,'-');
